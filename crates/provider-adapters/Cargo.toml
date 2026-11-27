@@ -18,6 +18,7 @@ base64.workspace = true
 chrono.workspace = true
 html-escape = "0.3.0"
 cookie = { version = "0.18.2", default-features = false }
+p256 = { version = "0.14.0", features = ["ecdh", "ecdsa"] }
 
 [lints]
 workspace = true

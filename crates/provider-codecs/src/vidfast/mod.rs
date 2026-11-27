@@ -3,6 +3,7 @@
 //! Provider discovery/network orchestration belongs to the host adapter.
 
 mod codec;
+pub mod v3;
 
 use std::sync::OnceLock;
 

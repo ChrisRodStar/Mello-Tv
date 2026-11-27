@@ -3,6 +3,7 @@
 
 mod common;
 mod destination;
+mod v3flow;
 pub mod fshare;
 pub mod vidapi;
 pub mod vidcore;
