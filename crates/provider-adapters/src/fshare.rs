@@ -281,7 +281,10 @@ fn fetch_movie_page(host: &dyn ProviderHost, imdb: &str) -> Result<(String, Stri
     }
     let prefix = imdb.as_bytes().first().copied().unwrap_or(b't') as char;
     let suggest_url = format!("{IMDB_SUGGEST_ORIGIN}/suggestion/{prefix}/{imdb}.json");
-    let suggest_resp = fetch(host, get(&suggest_url, &format!("{IMDB_SUGGEST_ORIGIN}/"), API_LIMIT))?;
+    let suggest_resp = fetch(
+        host,
+        get(&suggest_url, &format!("{IMDB_SUGGEST_ORIGIN}/"), API_LIMIT),
+    )?;
     let suggest: ImdbSuggest =
         common::json(&suggest_resp.body, API_LIMIT as usize, "IMDb suggestion")?;
     let title = suggest

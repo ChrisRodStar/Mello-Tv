@@ -42,7 +42,13 @@ struct Envelope<'a> {
 fn cached_key(w: i64) -> Option<stream_provider_codecs::vidsrc::RecognizedKey> {
     static CACHE: OnceLock<
         std::sync::RwLock<
-            BTreeMap<i64, (stream_provider_codecs::vidsrc::RecognizedKey, std::time::Instant)>,
+            BTreeMap<
+                i64,
+                (
+                    stream_provider_codecs::vidsrc::RecognizedKey,
+                    std::time::Instant,
+                ),
+            >,
         >,
     > = OnceLock::new();
     let cache = CACHE.get_or_init(|| std::sync::RwLock::new(BTreeMap::new()));
@@ -58,7 +64,13 @@ fn cached_key(w: i64) -> Option<stream_provider_codecs::vidsrc::RecognizedKey> {
 fn put_cached_key(w: i64, key: stream_provider_codecs::vidsrc::RecognizedKey) {
     static CACHE: OnceLock<
         std::sync::RwLock<
-            BTreeMap<i64, (stream_provider_codecs::vidsrc::RecognizedKey, std::time::Instant)>,
+            BTreeMap<
+                i64,
+                (
+                    stream_provider_codecs::vidsrc::RecognizedKey,
+                    std::time::Instant,
+                ),
+            >,
         >,
     > = OnceLock::new();
     let cache = CACHE.get_or_init(|| std::sync::RwLock::new(BTreeMap::new()));

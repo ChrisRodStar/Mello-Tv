@@ -1,12 +1,12 @@
 //! VidFast / VidCore v3 ("vm-key-v2" + section + workflow) protocol codec.
 //! Pure Rust crypto: P-256 ECDH/ECDSA, HKDF-SHA256, AES-256-GCM.
 
-use crate::{aes_gcm_decrypt, hmac_sha256, sha256, CryptoError};
+use crate::{CryptoError, aes_gcm_decrypt, hmac_sha256, sha256};
 use base64::{
-    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD as B64U},
     Engine as _,
+    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD as B64U},
 };
-use p256::{ecdh::SharedSecret, PublicKey};
+use p256::{PublicKey, ecdh::SharedSecret};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -85,33 +85,82 @@ pub fn parse_manifest(buf: &[u8]) -> Result<Manifest, V3Error> {
         return Err(V3Error::InvalidManifest);
     }
     let mut o = 4usize;
-    macro_rules! u8 { () => {{ let v = buf[o]; o += 1; v }} }
-    macro_rules! u16 { () => {{ let v = u16::from_le_bytes([buf[o], buf[o + 1]]); o += 2; v }} }
-    macro_rules! u32 { () => {{ let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]); o += 4; v }} }
-    macro_rules! skip { ($n:expr) => {{ o += $n; }} }
+    macro_rules! u8 {
+        () => {{
+            let v = buf[o];
+            o += 1;
+            v
+        }};
+    }
+    macro_rules! u16 {
+        () => {{
+            let v = u16::from_le_bytes([buf[o], buf[o + 1]]);
+            o += 2;
+            v
+        }};
+    }
+    macro_rules! u32 {
+        () => {{
+            let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]);
+            o += 4;
+            v
+        }};
+    }
+    macro_rules! skip {
+        ($n:expr) => {{
+            o += $n;
+        }};
+    }
 
-    u16!(); u16!(); u32!(); u8!(); u8!();
+    u16!();
+    u16!();
+    u32!();
+    u8!();
+    u8!();
     let ns = u16!();
     let ne = u16!();
-    u16!(); u32!(); u32!(); u32!();
-    skip!(32); skip!(16); skip!(32);
-    u32!(); u32!(); u32!();
-    u16!(); u16!();
+    u16!();
+    u32!();
+    u32!();
+    u32!();
+    skip!(32);
+    skip!(16);
+    skip!(32);
+    u32!();
+    u32!();
+    u32!();
+    u16!();
+    u16!();
 
     let mut sections = Vec::new();
     for _ in 0..ns {
         let id = u32!();
         let kind = u8!();
         let region = u8!();
-        u16!(); u32!(); u32!(); u32!(); u32!();
+        u16!();
+        u32!();
+        u32!();
+        u32!();
+        u32!();
         skip!(12);
         skip!(32);
-        u32!(); u32!(); u32!();
+        u32!();
+        u32!();
+        u32!();
         sections.push(Section { id, kind, region });
     }
     for _ in 0..ne {
-        u8!(); u8!(); u8!(); u8!();
-        u32!(); u32!(); u32!(); u32!(); u32!(); u32!(); u32!();
+        u8!();
+        u8!();
+        u8!();
+        u8!();
+        u32!();
+        u32!();
+        u32!();
+        u32!();
+        u32!();
+        u32!();
+        u32!();
     }
 
     let build_id = b64u_encode(&buf[0x20..0x40]);
@@ -135,9 +184,22 @@ pub fn parse_vmc3(buf: &[u8]) -> Result<Vmc3, V3Error> {
         return Err(V3Error::Protocol("not VMC3"));
     }
     let mut o = 4usize;
-    macro_rules! u16 { () => {{ let v = u16::from_le_bytes([buf[o], buf[o + 1]]); o += 2; v }} }
-    macro_rules! u32 { () => {{ let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]); o += 4; v }} }
-    u16!(); u16!();
+    macro_rules! u16 {
+        () => {{
+            let v = u16::from_le_bytes([buf[o], buf[o + 1]]);
+            o += 2;
+            v
+        }};
+    }
+    macro_rules! u32 {
+        () => {{
+            let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]);
+            o += 4;
+            v
+        }};
+    }
+    u16!();
+    u16!();
     let count = u32!() as usize;
     let mut values = Vec::new();
     for _ in 0..count {
@@ -230,12 +292,7 @@ pub fn pick_action(values: &[serde_json::Value]) -> Result<String, V3Error> {
 }
 
 /// HKDF-SHA256 (RFC 5869) extract-then-expand.
-pub fn hkdf_sha256(
-    salt: &[u8],
-    ikm: &[u8],
-    info: &[u8],
-    len: usize,
-) -> Result<Vec<u8>, V3Error> {
+pub fn hkdf_sha256(salt: &[u8], ikm: &[u8], info: &[u8], len: usize) -> Result<Vec<u8>, V3Error> {
     let prk = hmac_sha256(salt, ikm)?;
     let mut okm = Vec::with_capacity(len);
     let mut prev: Vec<u8> = Vec::new();
@@ -273,7 +330,12 @@ pub fn decrypt_envelope(
     envelope: Envelope<'_>,
     namespace: &str,
 ) -> Result<Vec<u8>, V3Error> {
-    let Envelope { kind, digest: request_digest, header, cipher: cipher_b64 } = envelope;
+    let Envelope {
+        kind,
+        digest: request_digest,
+        header,
+        cipher: cipher_b64,
+    } = envelope;
     let salt = b64_any(
         header
             .get("salt")
@@ -294,11 +356,16 @@ pub fn decrypt_envelope(
         kind,
         b64u_encode(request_digest)
     );
-    let key = hkdf_sha256(&salt, shared.raw_secret_bytes().as_slice(), info.as_bytes(), 32)?;
+    let key = hkdf_sha256(
+        &salt,
+        shared.raw_secret_bytes().as_slice(),
+        info.as_bytes(),
+        32,
+    )?;
     let aad = canon_json(header)?;
     let ciphertext = b64_any(cipher_b64)?;
-    let plaintext = aes_gcm_decrypt(&key, &nonce, &aad, &ciphertext)
-        .map_err(|_| V3Error::EnvelopeDecrypt)?;
+    let plaintext =
+        aes_gcm_decrypt(&key, &nonce, &aad, &ciphertext).map_err(|_| V3Error::EnvelopeDecrypt)?;
     Ok(plaintext.to_vec())
 }
 
@@ -308,13 +375,28 @@ pub fn decrypt_section(key: &[u8], buf: &[u8], namespace: &str) -> Result<Vec<u8
         return Err(V3Error::Protocol("not VFS3"));
     }
     let mut o = 4usize;
-    macro_rules! u16 { () => {{ let v = u16::from_le_bytes([buf[o], buf[o + 1]]); o += 2; v }} }
-    macro_rules! u32 { () => {{ let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]); o += 4; v }} }
+    macro_rules! u16 {
+        () => {{
+            let v = u16::from_le_bytes([buf[o], buf[o + 1]]);
+            o += 2;
+            v
+        }};
+    }
+    macro_rules! u32 {
+        () => {{
+            let v = u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]);
+            o += 4;
+            v
+        }};
+    }
 
-    u16!(); u16!(); u32!();
+    u16!();
+    u16!();
+    u32!();
     o += 1; // type
     o += 1; // flags
-    u16!(); u32!();
+    u16!();
+    u32!();
     let payload_len = u32!() as usize;
     let nonce = buf.get(o..o + 12).ok_or(V3Error::SectionDecrypt)?.to_vec();
     o += 12;
@@ -330,8 +412,7 @@ pub fn decrypt_section(key: &[u8], buf: &[u8], namespace: &str) -> Result<Vec<u8
     let mut aad = format!("{namespace}/vm/v3/section-aad\0").into_bytes();
     aad.extend_from_slice(header);
 
-    let plaintext =
-        aes_gcm_decrypt(key, &nonce, &aad, ct).map_err(|_| V3Error::SectionDecrypt)?;
+    let plaintext = aes_gcm_decrypt(key, &nonce, &aad, ct).map_err(|_| V3Error::SectionDecrypt)?;
     Ok(plaintext.to_vec())
 }
 
@@ -385,11 +466,15 @@ mod tests {
     #[test]
     fn pick_action_accepts_both_observed_token_shapes() {
         assert_eq!(
-            pick_action(&[serde_json::json!("E667VXFGSf8")]).ok().as_deref(),
+            pick_action(&[serde_json::json!("E667VXFGSf8")])
+                .ok()
+                .as_deref(),
             Some("E667VXFGSf8")
         );
         assert_eq!(
-            pick_action(&[serde_json::json!("vbgEt-wzqEE")]).ok().as_deref(),
+            pick_action(&[serde_json::json!("vbgEt-wzqEE")])
+                .ok()
+                .as_deref(),
             Some("vbgEt-wzqEE")
         );
     }

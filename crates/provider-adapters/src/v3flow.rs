@@ -3,10 +3,9 @@
 
 use crate::{AdapterError, ProviderHost, common, destination::public_url};
 use p256::{
-    ecdh,
-    ecdsa::{signature::Signer, Signature, SigningKey},
+    PublicKey, SecretKey, ecdh,
+    ecdsa::{Signature, SigningKey, signature::Signer},
     elliptic_curve::sec1::ToSec1Point,
-    PublicKey, SecretKey,
 };
 use regex::Regex;
 use serde::Deserialize;
@@ -148,13 +147,13 @@ fn decode_table(source: &str, material: &[u32; 4], module: u32) -> Option<(Vec<S
                                 (r + i) as u32
                             };
                             let mask = material[(r + i) & 3].wrapping_add(extra) & 0xffff;
-                            char::from_u32(((*value as i64 as u32) ^ mask) & 0xffff).unwrap_or('\u{fffd}')
+                            char::from_u32(((*value as i64 as u32) ^ mask) & 0xffff)
+                                .unwrap_or('\u{fffd}')
                         })
                         .collect::<String>()
                 })
                 .collect();
             if decoded.iter().any(|line| line.contains("vm-key-v2")) {
-                
                 return Some((decoded, start));
             }
         }
@@ -207,10 +206,9 @@ fn read_constants(source: &str, table: &[String], table_start: usize) -> Option<
 }
 
 fn page_chunk(source: &str, artifact: &str, chunks: &[String]) -> Option<(u32, usize)> {
-    let entry_re = Regex::new(
-        r":l\(\)\(\(\)=>Promise\.all\(\[([^\]]+)\]\)\.then\(t\.bind\(t,(\d+)\)\)",
-    )
-    .ok()?;
+    let entry_re =
+        Regex::new(r":l\(\)\(\(\)=>Promise\.all\(\[([^\]]+)\]\)\.then\(t\.bind\(t,(\d+)\)\)")
+            .ok()?;
     let id_re = Regex::new(r"t\.e\((\d+)\)").ok()?;
     let entry = &source[source.find(artifact)?..];
     let caps = entry_re.captures(entry)?;
@@ -281,8 +279,8 @@ impl Session {
             .map_err(|_| protocol("VidFast signing"))?;
         let signature: Signature = self.signing.sign(&canonical);
         base.insert("proof".into(), Value::String(b64(&signature.to_bytes())));
-        let body = v3::canon_json(&Value::Object(base))
-            .map_err(|_| protocol("VidFast request body"))?;
+        let body =
+            v3::canon_json(&Value::Object(base)).map_err(|_| protocol("VidFast request body"))?;
         let digest = sha256(&[&body]);
 
         let mut request = common::post(
@@ -426,7 +424,8 @@ pub fn resolve(
         })
         .ok_or_else(|| protocol("VidFast material"))?;
 
-    let chunk_re = Regex::new(r#"/_next/static/chunks/[^\\"]+\.js"#).map_err(|_| protocol("regex"))?;
+    let chunk_re =
+        Regex::new(r#"/_next/static/chunks/[^\\"]+\.js"#).map_err(|_| protocol("regex"))?;
     let mut seen = BTreeSet::new();
     let chunks: Vec<String> = chunk_re
         .find_iter(&html)
@@ -483,8 +482,7 @@ pub fn resolve(
     let mut manifest_req = common::get(&manifest_url, &format!("{}/", site.origin), 256 * 1024);
     manifest_req.timeout_ms = 5_000;
     let manifest_bytes = common::fetch(host, manifest_req)?.body;
-    let manifest = v3::parse_manifest(&manifest_bytes)
-        .map_err(|_| protocol("VidFast manifest"))?;
+    let manifest = v3::parse_manifest(&manifest_bytes).map_err(|_| protocol("VidFast manifest"))?;
     let dir = match constants.manifest_path.rfind('/') {
         Some(index) => constants.manifest_path[..=index].to_string(),
         None => return Err(protocol("VidFast manifest dir")),
@@ -517,8 +515,8 @@ pub fn resolve(
         Map::new(),
         &page_token,
     )?;
-    let servers: Vec<ServerRecord> = serde_json::from_slice(&servers_body)
-        .map_err(|_| protocol("VidFast servers record"))?;
+    let servers: Vec<ServerRecord> =
+        serde_json::from_slice(&servers_body).map_err(|_| protocol("VidFast servers record"))?;
     let server = servers
         .into_iter()
         .find(|s| !s.data.is_empty())
@@ -612,7 +610,8 @@ fn build_candidates(
 
     let provider = common::provider_id(site.provider)?;
     let id = common::hash_id(&[server_name.as_bytes(), b"\x00", record.url.as_bytes()]);
-    let media_type_ok = lookup.title.media_type == MediaType::Movie || lookup.title.media_type == MediaType::Tv;
+    let media_type_ok =
+        lookup.title.media_type == MediaType::Movie || lookup.title.media_type == MediaType::Tv;
     if !media_type_ok {
         return Err(AdapterError::Input);
     }
