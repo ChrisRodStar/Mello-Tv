@@ -103,8 +103,8 @@ pub fn resolve(lookup: &Lookup, host: &dyn ProviderHost) -> Result<AdapterResult
         match response.and_then(|response| {
             common::json::<Vec<Subtitle>>(&response.body, LIMIT as usize, "VidRock subtitles")
         }) {
-            Ok(subtitles) if subtitles.len() <= 64 => {
-                for subtitle in subtitles {
+            Ok(subtitles) if subtitles.len() <= 256 => {
+                for subtitle in subtitles.into_iter().take(64) {
                     if public_url(&subtitle.file).is_ok() && subtitle.label.len() <= 256 {
                         tracks.push(Track {
                             kind: "subtitles".into(),

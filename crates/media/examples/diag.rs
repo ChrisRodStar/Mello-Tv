@@ -17,10 +17,16 @@ impl ProviderHost for LiveHost {
             if req.timeout_ms > 0 { b = b.timeout(Duration::from_millis(u64::from(req.timeout_ms))); }
             for h in req.headers { b = b.header(&h.name, &h.value); }
             if !req.body.is_empty() { b = b.body(req.body); }
-            let res = b.send().await.map_err(|e| if e.is_timeout() { HostError::Timeout } else { HostError::UpstreamFailure })?;
+            let res = b.send().await.map_err(|e| {
+                eprintln!("[diag] reqwest send error for {}: {e}", req.url);
+                if e.is_timeout() { HostError::Timeout } else { HostError::UpstreamFailure }
+            })?;
             let status = res.status().as_u16();
             let headers = res.headers().iter().filter_map(|(k, v)| v.to_str().ok().map(|vs| Header { name: k.as_str().into(), value: vs.into() })).collect();
-            let body = res.bytes().await.map_err(|_| HostError::UpstreamFailure)?.to_vec();
+            let body = res.bytes().await.map_err(|e| {
+                eprintln!("[diag] reqwest body error for {}: {e}", req.url);
+                HostError::UpstreamFailure
+            })?.to_vec();
             Ok(Response { url: req.url, status, headers, body })
         })
     }
@@ -44,11 +50,17 @@ async fn main() {
     let tmdb: i64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1396);
     let season: i64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
     let episode: i64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let media_type = args.get(5).cloned().unwrap_or_else(|| "tv".to_string());
 
     let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).build().unwrap();
     let host = LiveHost { handle: tokio::runtime::Handle::current(), client };
+    let title = if media_type == "movie" {
+        serde_json::json!({"type": "movie", "tmdb_id": tmdb})
+    } else {
+        serde_json::json!({"type": "tv", "tmdb_id": tmdb, "season": season, "episode": episode})
+    };
     let lookup: Lookup = serde_json::from_value(serde_json::json!({
-        "title": {"type": "tv", "tmdb_id": tmdb, "season": season, "episode": episode},
+        "title": title,
         "device": {"formats": ["hls", "mp4"], "allow_unknown_codecs": true, "allow_unknown_resolution": true, "supports_encrypted_hls": true}
     })).unwrap();
 
