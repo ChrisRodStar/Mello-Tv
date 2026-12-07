@@ -39,8 +39,41 @@ struct Envelope<'a> {
     default_subs: Vec<Subtitle<'a>>,
 }
 
+fn cached_key(w: i64) -> Option<stream_provider_codecs::vidsrc::RecognizedKey> {
+    static CACHE: OnceLock<
+        std::sync::RwLock<
+            BTreeMap<i64, (stream_provider_codecs::vidsrc::RecognizedKey, std::time::Instant)>,
+        >,
+    > = OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::RwLock::new(BTreeMap::new()));
+    let read = cache.read().ok()?;
+    let (key, instant) = read.get(&w)?;
+    if instant.elapsed() < std::time::Duration::from_secs(3600) {
+        Some(key.clone())
+    } else {
+        None
+    }
+}
+
+fn put_cached_key(w: i64, key: stream_provider_codecs::vidsrc::RecognizedKey) {
+    static CACHE: OnceLock<
+        std::sync::RwLock<
+            BTreeMap<i64, (stream_provider_codecs::vidsrc::RecognizedKey, std::time::Instant)>,
+        >,
+    > = OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::RwLock::new(BTreeMap::new()));
+    if let Ok(mut write) = cache.write() {
+        if write.len() > 64 {
+            write.clear();
+        }
+        write.insert(w, (key, std::time::Instant::now()));
+    }
+}
+
 #[derive(Deserialize)]
 struct VaConfig {
+    #[serde(default)]
+    w: i64,
     #[serde(default)]
     wasm_url: String,
 }
@@ -421,13 +454,28 @@ fn parse_or_decrypt_streams(
             Ok(list)
         }
         Value::String(encoded_b64) => {
-            let wasm_url = va
+            let va_cfg = va
                 .as_ref()
-                .map(|v| v.wasm_url.as_str())
+                .ok_or(AdapterError::Protocol("missing va config"))?;
+            if let Some(key) = (va_cfg.w > 0).then(|| cached_key(va_cfg.w)).flatten() {
+                return stream_provider_codecs::vidsrc::decrypt_streams_with_key(encoded_b64, &key)
+                    .map_err(|_| AdapterError::Protocol("chacha20 decrypt"));
+            }
+            let wasm_url = Some(va_cfg.wasm_url.as_str())
                 .filter(|s| !s.is_empty())
                 .ok_or(AdapterError::Protocol("missing wasm_url"))?;
 
             let wasm_res = fetch(host, get(wasm_url, referer, LIMIT))?;
+            if let Ok(recognized) = stream_provider_codecs::vidsrc::module_key(&wasm_res.body) {
+                if va_cfg.w > 0 {
+                    put_cached_key(va_cfg.w, recognized.clone());
+                }
+                return stream_provider_codecs::vidsrc::decrypt_streams_with_key(
+                    encoded_b64,
+                    &recognized,
+                )
+                .map_err(|_| AdapterError::Protocol("chacha20 decrypt"));
+            }
             let key = extract_chacha_key(&wasm_res.body)?;
 
             let decoded = STANDARD

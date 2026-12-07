@@ -66,8 +66,7 @@ pub fn resolve(lookup: &Lookup, host: &dyn ProviderHost) -> Result<AdapterResult
     master
         .query_pairs_mut()
         .append_pair("token", &token_data.token)
-        .append_pair("expires", &token_data.expires.to_string())
-        .append_pair("h", "1");
+        .append_pair("expires", &token_data.expires.to_string());
     let master_url = master.to_string();
     let mut request = get(&master_url, &page_url, LIMIT);
     // Cold CDN manifests can take longer than an API response. Keep the wait

@@ -259,7 +259,7 @@ pub fn resolve(lookup: &Lookup, host: &dyn ProviderHost) -> Result<AdapterResult
             .map_err(|_| AdapterError::Protocol("VidNest endpoint"))?;
         endpoint.query_pairs_mut().append_pair("_n", &nonce);
         let mut req = get(endpoint.as_str(), &format!("{ORIGIN}/"), LIMIT);
-        req.timeout_ms = 1_500;
+        req.timeout_ms = 4_500;
         req.headers.push(common::header("Origin", ORIGIN));
         requests.push(req);
     }
@@ -428,7 +428,7 @@ mod tests {
             let mut responses = Vec::with_capacity(requests.len());
             for request in requests {
                 assert!(request.url.contains("_n="));
-                assert_eq!(request.timeout_ms, 1_500);
+                assert_eq!(request.timeout_ms, 4_500);
                 let path = if request.url.contains("/tv/") {
                     "/tv/1399/2/5"
                 } else {

@@ -259,10 +259,18 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let resolved = match absolute {
+        let is_relative = absolute.is_none();
+        let mut resolved = match absolute {
             Some(url) => url,
             None => self.base.join(raw).map_err(|_| HlsError::InvalidResource)?,
         };
+        if is_relative
+            && resolved.query().is_none()
+            && resolved.origin() == self.base.origin()
+            && let Some((_, token)) = self.base.query_pairs().find(|(k, _)| k == "token")
+        {
+            resolved.query_pairs_mut().append_pair("token", &token);
+        }
         validate_destination_url(&resolved).map_err(|_| HlsError::InvalidResource)?;
         if resolved.as_str().len() > 8192 {
             return Err(HlsError::LimitExceeded("resolved URI"));

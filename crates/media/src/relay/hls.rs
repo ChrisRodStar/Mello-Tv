@@ -80,9 +80,16 @@ fn resolve_uri(base_url: &Url, raw: &str) -> Result<String, HlsRewriteError> {
     } else if let Ok(abs) = Url::parse(trimmed) {
         abs
     } else {
-        base_url
+        let mut joined = base_url
             .join(trimmed)
-            .map_err(|_| HlsRewriteError::InvalidUri)?
+            .map_err(|_| HlsRewriteError::InvalidUri)?;
+        if joined.query().is_none()
+            && joined.origin() == base_url.origin()
+            && let Some((_, token)) = base_url.query_pairs().find(|(k, _)| k == "token")
+        {
+            joined.query_pairs_mut().append_pair("token", &token);
+        }
+        joined
     };
     if !matches!(resolved.scheme(), "http" | "https") {
         return Err(HlsRewriteError::InvalidUri);

@@ -231,7 +231,7 @@ impl NativeProviders {
                     "https://core.vidzee.wtf",
                     "https://streamdata.vaplayer.ru",
                     "https://vixsrc.to",
-                    "https://fsharetv.cc",
+                    "https://fsharetv.co",
                     "https://vidlink.pro",
                     "https://vidrock.net",
                     "https://vidcore.io",

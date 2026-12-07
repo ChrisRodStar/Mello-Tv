@@ -371,7 +371,18 @@ impl StreamProber {
         let mut request = FetchRequest::get(url);
         request.context = candidate.fetch_context.clone();
         request.max_response_bytes = reservation.bytes;
-        let response = self.transport.fetch(request, cancel).await?;
+        let mut response = self.transport.fetch(request.clone(), cancel).await?;
+        for delay_ms in [150_u64, 400_u64] {
+            if !matches!(response.status.as_u16(), 429 | 503) {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(ProbeFailure::Cancelled),
+                _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+            }
+            response = self.transport.fetch(request.clone(), cancel).await?;
+        }
         reservation.finish(response.body.len())?;
         if !response.status.is_success() {
             return Err(ProbeFailure::Upstream);
@@ -395,7 +406,18 @@ impl StreamProber {
         let mut request = FetchRequest::get(url);
         request.context = candidate.fetch_context.clone();
         request.max_response_bytes = 16;
-        let response = self.transport.fetch(request, cancel).await?;
+        let mut response = self.transport.fetch(request.clone(), cancel).await?;
+        for delay_ms in [150_u64, 400_u64] {
+            if !matches!(response.status.as_u16(), 429 | 503) {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(ProbeFailure::Cancelled),
+                _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+            }
+            response = self.transport.fetch(request.clone(), cancel).await?;
+        }
         reservation.finish(response.body.len())?;
         if !response.status.is_success() {
             return Err(ProbeFailure::Upstream);
@@ -763,7 +785,18 @@ impl StreamProber {
             "Range".into(),
             range.header_value().map_err(|_| ProbeFailure::Protocol)?,
         );
-        let response = self.transport.fetch(request, cancel).await?;
+        let mut response = self.transport.fetch(request.clone(), cancel).await?;
+        for delay_ms in [150_u64, 400_u64] {
+            if !matches!(response.status.as_u16(), 429 | 503) {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(ProbeFailure::Cancelled),
+                _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+            }
+            response = self.transport.fetch(request.clone(), cancel).await?;
+        }
         reservation.finish(response.body.len())?;
         if !matches!(response.status.as_u16(), 200 | 206) {
             return Err(ProbeFailure::Upstream);

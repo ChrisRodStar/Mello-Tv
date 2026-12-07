@@ -17,7 +17,8 @@ use stream_core::providers::{
 };
 use url::Url;
 
-const ORIGIN: &str = "https://fsharetv.cc";
+const ORIGIN: &str = "https://fsharetv.co";
+const IMDB_SUGGEST_ORIGIN: &str = "https://v3.sg.media-imdb.com";
 const TRAILER: &str = "Png81APqcxU";
 const PAGE_LIMIT: u32 = 512 * 1024;
 const API_LIMIT: u32 = 256 * 1024;
@@ -121,14 +122,11 @@ pub fn resolve(lookup: &Lookup, host: &dyn ProviderHost) -> Result<AdapterResult
     {
         return Err(AdapterError::Input);
     }
-    let page_url = format!("{ORIGIN}/movie/{imdb}");
-    let page = fetch(host, get(&page_url, &format!("{ORIGIN}/"), PAGE_LIMIT))?;
-    let html = std::str::from_utf8(&page.body)
-        .map_err(|_| AdapterError::Protocol("FShare movie page encoding"))?;
-    let source_id = match extract_source_id(html) {
+    let (page_url, html) = fetch_movie_page(host, imdb)?;
+    let source_id = match extract_source_id(&html) {
         Ok(id) => id,
         Err(_) => {
-            let watch_path = find_watch_path(html)?;
+            let watch_path = find_watch_path(&html)?;
             let watch_url = Url::parse(&page_url)
                 .map_err(|_| AdapterError::Protocol("FShare page URL"))?
                 .join(&watch_path)
@@ -257,6 +255,71 @@ pub fn resolve(lookup: &Lookup, host: &dyn ProviderHost) -> Result<AdapterResult
         return Err(AdapterError::Unavailable("FShare sources"));
     }
     Ok(common::result(candidates, issues))
+}
+
+fn fetch_movie_page(host: &dyn ProviderHost, imdb: &str) -> Result<(String, String), AdapterError> {
+    let direct_url = format!("{ORIGIN}/movie/{imdb}");
+    if let Ok(page) = fetch(host, get(&direct_url, &format!("{ORIGIN}/"), PAGE_LIMIT))
+        && page.status == 200
+        && let Ok(html) = std::str::from_utf8(&page.body)
+        && (extract_source_id(html).is_ok() || find_watch_path(html).is_ok())
+    {
+        return Ok((direct_url, html.to_owned()));
+    }
+
+    // fsharetv.co uses /movie/<slug>-episode-1-<imdb> rather than /movie/<imdb>.
+    // Resolve the movie title from IMDb's public suggestion endpoint and search fsharetv.co.
+    #[derive(Deserialize)]
+    struct ImdbSuggest {
+        #[serde(default)]
+        d: Vec<ImdbSuggestItem>,
+    }
+    #[derive(Deserialize)]
+    struct ImdbSuggestItem {
+        #[serde(default)]
+        l: String,
+    }
+    let prefix = imdb.as_bytes().first().copied().unwrap_or(b't') as char;
+    let suggest_url = format!("{IMDB_SUGGEST_ORIGIN}/suggestion/{prefix}/{imdb}.json");
+    let suggest_resp = fetch(host, get(&suggest_url, &format!("{IMDB_SUGGEST_ORIGIN}/"), API_LIMIT))?;
+    let suggest: ImdbSuggest =
+        common::json(&suggest_resp.body, API_LIMIT as usize, "IMDb suggestion")?;
+    let title = suggest
+        .d
+        .into_iter()
+        .map(|item| item.l)
+        .find(|l| !l.is_empty())
+        .ok_or(AdapterError::Unavailable("FShare IMDb title lookup"))?;
+
+    let encoded_q: String = url::form_urlencoded::byte_serialize(title.as_bytes()).collect();
+    let search_url = format!("{ORIGIN}/search?q={encoded_q}");
+    let search_resp = fetch(host, get(&search_url, &format!("{ORIGIN}/"), PAGE_LIMIT))?;
+    let search_html = std::str::from_utf8(&search_resp.body)
+        .map_err(|_| AdapterError::Protocol("FShare search encoding"))?;
+
+    let slug_path = find_movie_path_for_imdb(search_html, imdb)?;
+    let page_url = format!("{ORIGIN}{slug_path}");
+    let page = fetch(host, get(&page_url, &search_url, PAGE_LIMIT))?;
+    let html = std::str::from_utf8(&page.body)
+        .map_err(|_| AdapterError::Protocol("FShare movie page encoding"))?;
+    Ok((page_url, html.to_owned()))
+}
+
+fn find_movie_path_for_imdb(html: &str, imdb: &str) -> Result<String, AdapterError> {
+    static RE: OnceLock<Result<Regex, regex::Error>> = OnceLock::new();
+    let regex = RE
+        .get_or_init(|| Regex::new(r#"(?i)href\s*=\s*[\"'](/movie/[^\"'#?]+)[\"']"#))
+        .as_ref()
+        .map_err(|_| AdapterError::Protocol("FShare search parser"))?;
+    for cap in regex.captures_iter(html) {
+        if let Some(m) = cap.get(1) {
+            let path = m.as_str();
+            if path.ends_with(imdb) {
+                return Ok(path.to_owned());
+            }
+        }
+    }
+    Err(AdapterError::Unavailable("FShare movie search match"))
 }
 
 fn find_watch_path(html: &str) -> Result<String, AdapterError> {
